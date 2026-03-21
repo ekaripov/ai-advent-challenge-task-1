@@ -1,5 +1,6 @@
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -14,8 +15,8 @@ private const val REQUEST_URL = "https://gigachat.devices.sberbank.ru/api/v1/cha
 val json = Json { ignoreUnknownKeys = true }
 
 fun main() {
-    val prompt = "У нас есть 3 ведра разного максимального объема: 3 литра, 7 литров, 20 литров. Нельзя наполнять ведра больше максимального объема. Необходимо сделать так, чтобы в одном любом ведре было ровно 5 литров. Возможные действия: 1. Наполнить ведро 2. Вылить все из ведра 3. Перелить из меньшего ведра в большее все содержимое 4. Перелить из большего ведра в меньшее до наполнения меньшего."
-    println("Изначальный вопрос: $prompt")
+    print("Введите запрос: ")
+    val prompt = readln()
     val authenticator = Authenticator()
 
     runBlocking {
@@ -23,45 +24,38 @@ fun main() {
         try {
             val token = authenticator.getToken()
 
-            println("===== Default =====")
+            println("===== Temp 0 =====")
             println(
                 getChatResponse(
                     client = client,
                     token = token,
                     prompt = prompt,
-                    systemRole = "используй в ответе только текст, без разметки"
+                    systemRole = "используй в ответе только текст, без разметки",
+                    temperature = 0f,
                 )
             )
 
-            println("===== Пошагово =====")
-            println(getChatResponse(
-                client = client,
-                token = token,
-                prompt = prompt,
-                systemRole = "Решай пошагово. используй в ответе только текст, без разметки",
-            ))
-
-            println("===== Prompt =====")
-            val aiPrompt = getChatResponse(
-                client = client,
-                token = token,
-                prompt = prompt,
-                systemRole = "Составь запрос для решения задачи с помощью нейросети. используй в ответе только текст, без разметки",
+            println("===== Temp 0.9 =====")
+            println(
+                getChatResponse(
+                    client = client,
+                    token = token,
+                    prompt = prompt,
+                    systemRole = "используй в ответе только текст, без разметки",
+                    temperature = 0.9f,
+                )
             )
-            println("Сгенерированный запрос: $aiPrompt")
-            println("Ответ на запрос: " + getChatResponse(
-                client = client,
-                token = token,
-                prompt = aiPrompt,
-                systemRole = "используй в ответе только текст, без разметки"
-            ))
-            println("===== Группа экспертов =====")
-            println(getChatResponse(
-                client = client,
-                token = token,
-                prompt = prompt,
-                systemRole = "Представь, что задачу решает группа экспертов, состоящая из математика, инженера и любителя головоломок. Приведи решение задачи от каждого из них. используй в ответе только текст, без разметки"
-            ))
+
+            println("===== Temp 1.6 =====")
+            println(
+                getChatResponse(
+                    client = client,
+                    token = token,
+                    prompt = prompt,
+                    systemRole = "используй в ответе только текст, без разметки",
+                    temperature = 1.6f,
+                )
+            )
 
         } catch (e: Exception) {
             println("Request failed: ${e.message}")
@@ -86,6 +80,9 @@ fun createHttpClient(): HttpClient {
                 trustManager = trustAllCerts[0] as X509TrustManager
             }
         }
+        install(HttpTimeout) {
+            requestTimeoutMillis = 300000
+        }
     }
 }
 
@@ -94,6 +91,7 @@ suspend fun getChatResponse(
     token: String,
     prompt: String,
     systemRole: String? = null,
+    temperature: Float? = 1f,
 ): String {
     val systemMessage = if (systemRole != null) Message(Role.SYSTEM, systemRole) else null
     val messages = listOfNotNull(
@@ -102,6 +100,7 @@ suspend fun getChatResponse(
     )
     val chat = Chat(
         messages = messages,
+        temperature = temperature,
     )
     val responseBody = client.post(REQUEST_URL) {
         contentType(ContentType.Application.Json)
