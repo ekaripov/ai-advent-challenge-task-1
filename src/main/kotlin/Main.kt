@@ -1,88 +1,67 @@
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.request.*
-import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.security.cert.X509Certificate
-import java.util.*
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-private const val AUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 private const val REQUEST_URL = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
 
-val json = Json {ignoreUnknownKeys = true}
+val json = Json { ignoreUnknownKeys = true }
 
 fun main() {
-
-    val authKey = System.getenv("AUTH_KEY") ?: return
-
-    print("Введите запрос: ")
-    val prompt = readln()
-    val requestID = UUID.randomUUID().toString()
+    val prompt = "У нас есть 3 ведра разного максимального объема: 3 литра, 7 литров, 20 литров. Нельзя наполнять ведра больше максимального объема. Необходимо сделать так, чтобы в одном любом ведре было ровно 5 литров. Возможные действия: 1. Наполнить ведро 2. Вылить все из ведра 3. Перелить из меньшего ведра в большее все содержимое 4. Перелить из большего ведра в меньшее до наполнения меньшего."
+    println("Изначальный вопрос: $prompt")
+    val authenticator = Authenticator()
 
     runBlocking {
         val client = createHttpClient()
         try {
-            val authResponse: HttpResponse = client.post(AUTH_URL) {
-                contentType(ContentType.Application.FormUrlEncoded)
-                header(HttpHeaders.Accept, ContentType.Application.Json)
-                header("RqUID", requestID)
-                header(HttpHeaders.Authorization, "Basic $authKey")
+            val token = authenticator.getToken()
 
-                setBody(FormDataContent(parameters {
-                    append("scope", "GIGACHAT_API_PERS")
-                }))
-            }
+            println("===== Default =====")
+            println(
+                getChatResponse(
+                    client = client,
+                    token = token,
+                    prompt = prompt,
+                    systemRole = "используй в ответе только текст, без разметки"
+                )
+            )
 
-            if (authResponse.status != HttpStatusCode.OK) {
-                println("Error: HTTP ${authResponse.status.value}")
-                return@runBlocking
-            }
-
-            val responseBody = authResponse.bodyAsText()
-            val jsonElement = json.parseToJsonElement(responseBody)
-
-            val token = jsonElement.jsonObject["access_token"]?.jsonPrimitive?.content
-                ?: return@runBlocking
-
-            getChatResponse(
+            println("===== Пошагово =====")
+            println(getChatResponse(
                 client = client,
                 token = token,
                 prompt = prompt,
-                systemRole = null,
-                temperature = null,
-                topP = null,
-                maxTokens = null,
-                repetitionPenalty = null,
-            )
+                systemRole = "Решай пошагово. используй в ответе только текст, без разметки",
+            ))
 
-            getChatResponse(
+            println("===== Prompt =====")
+            val aiPrompt = getChatResponse(
                 client = client,
                 token = token,
                 prompt = prompt,
-                systemRole = "Ты - легкомысленный ребенок. Напиши ответ максимально применив фантазию, не выходя за программу средней школы.",
-                temperature = 1.2f,
-                topP = null,
-                maxTokens = 200,
-                repetitionPenalty = 0.9f
+                systemRole = "Составь запрос для решения задачи с помощью нейросети. используй в ответе только текст, без разметки",
             )
-
-            getChatResponse(
+            println("Сгенерированный запрос: $aiPrompt")
+            println("Ответ на запрос: " + getChatResponse(
+                client = client,
+                token = token,
+                prompt = aiPrompt,
+                systemRole = "используй в ответе только текст, без разметки"
+            ))
+            println("===== Группа экспертов =====")
+            println(getChatResponse(
                 client = client,
                 token = token,
                 prompt = prompt,
-                systemRole = "Ты - профессор в университете. Напиши ответ емко, но без лишних деталей. Не более пяти предложений.",
-                temperature = 0.7f,
-                topP = 0.4f,
-                maxTokens = 300,
-                repetitionPenalty = 1.4f
-            )
+                systemRole = "Представь, что задачу решает группа экспертов, состоящая из математика, инженера и любителя головоломок. Приведи решение задачи от каждого из них. используй в ответе только текст, без разметки"
+            ))
 
         } catch (e: Exception) {
             println("Request failed: ${e.message}")
@@ -115,11 +94,7 @@ suspend fun getChatResponse(
     token: String,
     prompt: String,
     systemRole: String? = null,
-    temperature: Float? = 1f,
-    topP: Float? = 1f,
-    maxTokens: Int? = null,
-    repetitionPenalty: Float? = 1f,
-) {
+): String {
     val systemMessage = if (systemRole != null) Message(Role.SYSTEM, systemRole) else null
     val messages = listOfNotNull(
         systemMessage,
@@ -127,21 +102,7 @@ suspend fun getChatResponse(
     )
     val chat = Chat(
         messages = messages,
-        temperature = temperature,
-        topP = topP,
-        maxTokens = maxTokens,
-        repetitionPenalty = repetitionPenalty,
     )
-    if (systemRole != null || temperature != null || topP != null || maxTokens != null || repetitionPenalty != null) {
-        println("""===== RESTRICTED RESPONSE PARAMS =====
-        |system role: $systemRole
-        |temp: ${chat.temperature}
-        |top_p: ${chat.topP}
-        |max_tokens: ${chat.maxTokens}
-        |repetition_penalty: ${chat.repetitionPenalty}
-        |===== RESTRICTED RESPONSE =====
-    """.trimMargin())
-    } else println("===== DEFAULT RESPONSE =====")
     val responseBody = client.post(REQUEST_URL) {
         contentType(ContentType.Application.Json)
         accept(ContentType.Application.Json)
@@ -149,6 +110,5 @@ suspend fun getChatResponse(
         setBody(json.encodeToString(chat))
     }.bodyAsText()
     val response = json.decodeFromString<Response>(responseBody)
-    println(response.choices.first().message.content)
-    println("FINISH REASON: ${response.choices.first().finishReason}")
+    return response.choices.first().message.content
 }
