@@ -28,6 +28,10 @@ data class Message(
 enum class Model {
     @SerialName("GigaChat-2")
     GIGA_CHAT,
+    @SerialName("GigaChat-2-Pro")
+    GIGA_CHAT_PRO,
+    @SerialName("GigaChat-2-Max")
+    GIGA_CHAT_MAX,
 }
 
 @Serializable
@@ -45,6 +49,7 @@ enum class Role(val value: String) {
 @Serializable
 data class Response(
     val choices: List<Choice>,
+    val usage: Usage,
 )
 @Serializable
 data class Choice(
@@ -65,3 +70,16 @@ enum class FinishReason(val value: String) {
     @SerialName("error")
     ERROR("error"),
 }
+
+@Serializable
+data class Usage(
+    @SerialName("prompt_tokens")
+    val promptTokens: Int,
+    @SerialName("completion_tokens")
+    val completionTokens: Int,
+    @SerialName("total_tokens")
+    val totalTokens: Int,
+    @SerialName("precached_prompt_tokens")
+    val precachedPromptTokens: Int,
+)
+

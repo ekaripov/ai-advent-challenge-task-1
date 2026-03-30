@@ -23,39 +23,50 @@ fun main() {
         val client = createHttpClient()
         try {
             val token = authenticator.getToken()
-
-            println("===== Temp 0 =====")
-            println(
-                getChatResponse(
-                    client = client,
-                    token = token,
-                    prompt = prompt,
-                    systemRole = "используй в ответе только текст, без разметки",
-                    temperature = 0f,
-                )
+            var start = System.currentTimeMillis()
+            val response1 = getChatResponse(
+                client = client,
+                token = token,
+                prompt = prompt,
+                model = Model.GIGA_CHAT,
             )
-
-            println("===== Temp 0.9 =====")
-            println(
-                getChatResponse(
-                    client = client,
-                    token = token,
-                    prompt = prompt,
-                    systemRole = "используй в ответе только текст, без разметки",
-                    temperature = 0.9f,
-                )
+            val time1 = System.currentTimeMillis() - start
+            start = System.currentTimeMillis()
+            val response2 = getChatResponse(
+                client = client,
+                token = token,
+                prompt = prompt,
+                model = Model.GIGA_CHAT_PRO
             )
-
-            println("===== Temp 1.6 =====")
-            println(
-                getChatResponse(
-                    client = client,
-                    token = token,
-                    prompt = prompt,
-                    systemRole = "используй в ответе только текст, без разметки",
-                    temperature = 1.6f,
-                )
+            val time2 = System.currentTimeMillis() - start
+            start = System.currentTimeMillis()
+            val response3 = getChatResponse(
+                client = client,
+                token = token,
+                prompt = prompt,
+                model = Model.GIGA_CHAT_MAX
             )
+            val time3 = System.currentTimeMillis() - start
+
+            println("===== GigaChat =====")
+            println(response1.choices.first().message.content)
+
+            println("===== GigaChat-Pro =====")
+            println(response2.choices.first().message.content)
+
+            println("===== GigaChat-Max =====")
+            println(response3.choices.first().message.content)
+            val colWidth = 10
+            val rowFormat = "| %-12s | %-${colWidth}s | %-${colWidth}s | %-${colWidth}s |"
+
+            // Print Header
+            println("-".repeat(50))
+            println(String.format(rowFormat, "Model", "Time", "T in", "T out"))
+            println("-".repeat(50))
+            println(String.format(rowFormat, "GigaChat", time1, response1.usage.promptTokens, response1.usage.completionTokens))
+            println(String.format(rowFormat, "GigaChat-Pro", time2, response2.usage.promptTokens, response2.usage.completionTokens))
+            println(String.format(rowFormat, "GigaChat-Max", time3, response3.usage.promptTokens, response3.usage.completionTokens))
+            println("-".repeat(50))
 
         } catch (e: Exception) {
             println("Request failed: ${e.message}")
@@ -92,7 +103,8 @@ suspend fun getChatResponse(
     prompt: String,
     systemRole: String? = null,
     temperature: Float? = 1f,
-): String {
+    model: Model = Model.GIGA_CHAT,
+): Response {
     val systemMessage = if (systemRole != null) Message(Role.SYSTEM, systemRole) else null
     val messages = listOfNotNull(
         systemMessage,
@@ -101,6 +113,7 @@ suspend fun getChatResponse(
     val chat = Chat(
         messages = messages,
         temperature = temperature,
+        model = model,
     )
     val responseBody = client.post(REQUEST_URL) {
         contentType(ContentType.Application.Json)
@@ -109,5 +122,5 @@ suspend fun getChatResponse(
         setBody(json.encodeToString(chat))
     }.bodyAsText()
     val response = json.decodeFromString<Response>(responseBody)
-    return response.choices.first().message.content
+    return response
 }
